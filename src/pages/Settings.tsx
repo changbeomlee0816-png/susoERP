@@ -7,11 +7,24 @@ import {
   isCloudMode,
   saveConfig,
 } from '../lib/config'
+import {
+  getAdminId,
+  isUsingDefaultPassword,
+  setCredentials,
+  signOut,
+  verifyCredentials,
+} from '../lib/auth'
 import { exportAdminKeys, importAdminKeys } from '../store/adminKeys'
 import { resetClient } from '../store/supabaseStore'
 import SCHEMA_SQL from '../../supabase/schema.sql?raw'
 
-export function Settings({ navigate }: { navigate: (to: string) => void }) {
+export function Settings({
+  navigate,
+  onSignOut,
+}: {
+  navigate: (to: string) => void
+  onSignOut: () => void
+}) {
   const cfg = getConfig()
   const [clinicName, setClinicName] = useState(cfg.clinicName)
   const [url, setUrl] = useState(cfg.supabase?.url || '')
@@ -20,6 +33,12 @@ export function Settings({ navigate }: { navigate: (to: string) => void }) {
   const [showKeys, setShowKeys] = useState(false)
   const [importText, setImportText] = useState('')
   const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  const [showAccount, setShowAccount] = useState(false)
+  const [accountId, setAccountId] = useState(getAdminId())
+  const [currentPw, setCurrentPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [newPw2, setNewPw2] = useState('')
+  const [accountError, setAccountError] = useState('')
   const copy = useCopy()
   const toast = useToast()
   const cloud = isCloudMode()
@@ -57,6 +76,38 @@ export function Settings({ navigate }: { navigate: (to: string) => void }) {
     setTimeout(() => location.reload(), 300)
   }
 
+  const saveAccount = async () => {
+    setAccountError('')
+    if (!accountId.trim()) {
+      setAccountError('아이디를 입력해 주세요.')
+      return
+    }
+    if (!(await verifyCredentials(getAdminId(), currentPw))) {
+      setAccountError('현재 비밀번호가 올바르지 않습니다.')
+      return
+    }
+    if (newPw.length < 4) {
+      setAccountError('새 비밀번호는 4자 이상으로 정해 주세요.')
+      return
+    }
+    if (newPw !== newPw2) {
+      setAccountError('새 비밀번호가 서로 다릅니다.')
+      return
+    }
+    await setCredentials(accountId, newPw)
+    setCurrentPw('')
+    setNewPw('')
+    setNewPw2('')
+    setShowAccount(false)
+    toast('관리자 계정을 변경했습니다')
+  }
+
+  const doSignOut = () => {
+    signOut()
+    onSignOut()
+    navigate('/')
+  }
+
   const doImport = () => {
     try {
       const n = importAdminKeys(importText.trim())
@@ -87,6 +138,41 @@ export function Settings({ navigate }: { navigate: (to: string) => void }) {
       />
 
       <div className="container narrow">
+        <div className="section-label">관리자 계정</div>
+        <div className="card">
+          <div className="card-pad">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="field-label" style={{ marginBottom: 2 }}>
+                  {getAdminId()}
+                </div>
+                <p className="hint" style={{ margin: 0 }}>
+                  이 브라우저에서 관리자 화면을 열 때 쓰는 계정입니다.
+                </p>
+              </div>
+              {isUsingDefaultPassword() && <span className="badge">기본 비밀번호</span>}
+            </div>
+            {isUsingDefaultPassword() && (
+              <p className="hint" style={{ color: 'var(--orange)', margin: '10px 0 0' }}>
+                아직 기본 비밀번호(1234)를 쓰고 있습니다. 원내 공용 PC라면 꼭 변경하세요.
+              </p>
+            )}
+          </div>
+          <div className="field">
+            <div className="btn-row">
+              <button className="btn btn-small btn-primary" onClick={() => setShowAccount(true)}>
+                아이디·비밀번호 변경
+              </button>
+              <button className="btn btn-small" onClick={doSignOut}>
+                로그아웃
+              </button>
+            </div>
+            <p className="hint" style={{ margin: '10px 0 0' }}>
+              이 잠금은 화면 보호용입니다. 진료기록의 실제 보호는 아래 관리자 키가 담당합니다.
+            </p>
+          </div>
+        </div>
+
         <div className="section-label">병원 이름</div>
         <div className="card">
           <div className="field">
@@ -241,6 +327,64 @@ export function Settings({ navigate }: { navigate: (to: string) => void }) {
         <pre className="chart-box" style={{ maxHeight: '50dvh' }}>
           {SCHEMA_SQL}
         </pre>
+      </Sheet>
+
+      <Sheet
+        open={showAccount}
+        onClose={() => setShowAccount(false)}
+        title="아이디·비밀번호 변경"
+      >
+        <div style={{ marginTop: 10 }}>
+          <label className="field-label">아이디</label>
+          <input
+            className="input"
+            value={accountId}
+            autoComplete="username"
+            onChange={(e) => setAccountId(e.target.value)}
+          />
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <label className="field-label">현재 비밀번호</label>
+          <input
+            className="input"
+            type="password"
+            value={currentPw}
+            autoComplete="current-password"
+            onChange={(e) => setCurrentPw(e.target.value)}
+          />
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <label className="field-label">새 비밀번호</label>
+          <input
+            className="input"
+            type="password"
+            value={newPw}
+            autoComplete="new-password"
+            onChange={(e) => setNewPw(e.target.value)}
+          />
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <label className="field-label">새 비밀번호 확인</label>
+          <input
+            className="input"
+            type="password"
+            value={newPw2}
+            autoComplete="new-password"
+            onChange={(e) => setNewPw2(e.target.value)}
+          />
+        </div>
+        {accountError && (
+          <p className="hint" style={{ color: 'var(--red)', marginBottom: 0 }}>
+            {accountError}
+          </p>
+        )}
+        <button
+          className="btn btn-primary btn-block"
+          style={{ marginTop: 16 }}
+          onClick={() => void saveAccount()}
+        >
+          변경하기
+        </button>
       </Sheet>
 
       <Sheet open={showKeys} onClose={() => setShowKeys(false)} title="관리자 키 가져오기">

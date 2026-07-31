@@ -570,6 +570,14 @@ input[type='range']::-moz-range-thumb {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
+/* 다크모드에서는 선택된 칸이 트랙보다 밝아야 구분됩니다 (iOS 동일) */
+@media (prefers-color-scheme: dark) {
+  .segmented button.on {
+    background: #636366;
+    box-shadow: none;
+  }
+}
+
 /* 토글 */
 .switch {
   width: 51px;
@@ -1075,6 +1083,203 @@ input[type='range']::-moz-range-thumb {
   height: 0.5px;
   background: var(--separator);
   margin: 16px 0;
+}
+
+/* ── 로그인 ────────────────────────────────────────────────────── */
+.login-card {
+  background: var(--card);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+  padding: 36px 30px 30px;
+  width: 100%;
+  max-width: 380px;
+}
+
+.login-mark {
+  width: 60px;
+  height: 60px;
+  border-radius: 15px;
+  background: var(--accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 32px;
+  font-weight: 300;
+  margin: 0 auto 18px;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.login-title {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.7px;
+  text-align: center;
+  margin: 0;
+}
+
+.login-sub {
+  text-align: center;
+  color: var(--label-secondary);
+  font-size: 15px;
+  margin: 4px 0 24px;
+}
+
+/* ── 데스크톱 레이아웃 ────────────────────────────────────────── */
+.container.wide {
+  max-width: 1140px;
+}
+
+.survey-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 720px) {
+  .survey-grid {
+    grid-template-columns: repeat(auto-fill, minmax(330px, 1fr));
+  }
+}
+
+.survey-card {
+  background: var(--card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.16s var(--ease), box-shadow 0.16s var(--ease);
+}
+
+@media (hover: hover) {
+  .survey-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05), 0 14px 34px rgba(0, 0, 0, 0.1);
+  }
+}
+
+.survey-card-head {
+  cursor: pointer;
+  min-width: 0;
+}
+
+.survey-card-title {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.survey-card-meta {
+  font-size: 13px;
+  color: var(--label-secondary);
+  margin-top: 3px;
+}
+
+.survey-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+  border-top: 0.5px solid var(--separator);
+}
+
+.split {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .split {
+    grid-template-columns: minmax(280px, 360px) 1fr;
+  }
+}
+
+@media (min-width: 1100px) {
+  .split.editor {
+    grid-template-columns: 1fr minmax(360px, 460px);
+  }
+}
+
+.pane {
+  position: sticky;
+  top: 78px;
+  max-height: calc(100dvh - 100px);
+  overflow-y: auto;
+}
+
+.pick-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s var(--ease);
+}
+
+.pick-row:not(:last-child) {
+  border-bottom: 0.5px solid var(--separator);
+}
+
+.pick-row:hover {
+  background: var(--fill);
+}
+
+.pick-row.on {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.pane-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.pane-title h2 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 넓은 화면에서 탭이 과하게 늘어나지 않도록 */
+@media (min-width: 900px) {
+  .segmented {
+    max-width: 460px;
+  }
+}
+
+/* 데스크톱에서는 눌러야 할 곳이 손가락이 아니라 커서입니다 */
+@media (hover: hover) and (min-width: 900px) {
+  .list-row:hover,
+  .q-head:hover {
+    background: var(--fill);
+  }
+
+  .btn:active {
+    transform: scale(0.99);
+  }
+
+  .icon-btn:hover {
+    background: var(--fill);
+  }
 }
 
 code.inline {

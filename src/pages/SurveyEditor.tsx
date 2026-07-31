@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { QuestionInput } from '../components/QuestionInput'
-import { ConfirmSheet, Loading, NavBar, Segmented, Sheet, Switch, useToast } from '../components/ui'
+import {
+  ConfirmSheet,
+  Loading,
+  NavBar,
+  Segmented,
+  Sheet,
+  Switch,
+  useMediaQuery,
+  useToast,
+} from '../components/ui'
 import { shortId } from '../lib/id'
 import { getStore } from '../store'
 import { MAX_QUESTIONS, type Answer, type Question, type QuestionType, type Survey } from '../types'
@@ -41,6 +50,8 @@ export function SurveyEditor({
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, Answer>>({})
   const toast = useToast()
   const savedRef = useRef<string>('')
+  // 넓은 화면에서는 오른쪽에 환자 화면을 계속 띄워 둡니다.
+  const sidePreview = useMediaQuery('(min-width: 1100px)')
 
   useEffect(() => {
     let alive = true
@@ -207,9 +218,11 @@ export function SurveyEditor({
         }
         right={
           <>
-            <button className="btn-plain icon-btn" onClick={() => setPreview(true)}>
-              미리보기
-            </button>
+            {!sidePreview && (
+              <button className="btn-plain icon-btn" onClick={() => setPreview(true)}>
+                미리보기
+              </button>
+            )}
             <button className="btn-plain icon-btn" onClick={() => setShare(true)}>
               🔗
             </button>
@@ -217,7 +230,9 @@ export function SurveyEditor({
         }
       />
 
-      <div className="container">
+      <div className="container wide">
+        <div className={sidePreview ? 'split editor' : undefined}>
+        <div>
         <div className="card">
           <div className="field">
             <label className="field-label">설문 제목</label>
@@ -308,29 +323,31 @@ export function SurveyEditor({
             응답 보기
           </button>
         </div>
+        </div>
+
+        {sidePreview && (
+          <div className="pane">
+            <div className="pane-title">
+              <h2>환자 화면 미리보기</h2>
+              <span className="badge blue">실시간</span>
+            </div>
+            <PreviewList
+              questions={previewQuestions}
+              answers={previewAnswers}
+              onChange={(a) => setPreviewAnswers((prev) => ({ ...prev, [a.questionId]: a }))}
+            />
+          </div>
+        )}
+        </div>
       </div>
 
       <Sheet open={preview} onClose={() => setPreview(false)} title="환자 화면 미리보기">
-        <div className="card" style={{ marginTop: 8 }}>
-          {previewQuestions.map((q) =>
-            q.type === 'section' ? (
-              <div key={q.id} style={{ padding: '18px 18px 4px' }}>
-                <div style={{ fontSize: 15, fontWeight: 700 }}>{q.title}</div>
-                {q.description && (
-                  <p className="hint" style={{ margin: '4px 0 0' }}>
-                    {q.description}
-                  </p>
-                )}
-              </div>
-            ) : (
-              <QuestionInput
-                key={q.id}
-                question={q}
-                answer={previewAnswers[q.id]}
-                onChange={(a) => setPreviewAnswers((prev) => ({ ...prev, [a.questionId]: a }))}
-              />
-            ),
-          )}
+        <div style={{ marginTop: 8 }}>
+          <PreviewList
+            questions={previewQuestions}
+            answers={previewAnswers}
+            onChange={(a) => setPreviewAnswers((prev) => ({ ...prev, [a.questionId]: a }))}
+          />
         </div>
       </Sheet>
 
@@ -344,6 +361,35 @@ export function SurveyEditor({
         onConfirm={() => deleteId && removeQuestion(deleteId)}
         onCancel={() => setDeleteId(null)}
       />
+    </div>
+  )
+}
+
+function PreviewList({
+  questions,
+  answers,
+  onChange,
+}: {
+  questions: Question[]
+  answers: Record<string, Answer>
+  onChange: (answer: Answer) => void
+}) {
+  return (
+    <div className="card">
+      {questions.map((q) =>
+        q.type === 'section' ? (
+          <div key={q.id} style={{ padding: '18px 18px 4px' }}>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>{q.title}</div>
+            {q.description && (
+              <p className="hint" style={{ margin: '4px 0 0' }}>
+                {q.description}
+              </p>
+            )}
+          </div>
+        ) : (
+          <QuestionInput key={q.id} question={q} answer={answers[q.id]} onChange={onChange} />
+        ),
+      )}
     </div>
   )
 }

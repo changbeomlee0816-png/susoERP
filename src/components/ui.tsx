@@ -246,6 +246,26 @@ export function Loading({ text = '불러오는 중' }: { text?: string }) {
   )
 }
 
+/* ── 화면 폭 감지 ─────────────────────────────────────────────── */
+export function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches)
+
+  useEffect(() => {
+    const mql = window.matchMedia(query)
+    const onChange = (e: MediaQueryListEvent) => setMatches(e.matches)
+    setMatches(mql.matches)
+    mql.addEventListener('change', onChange)
+    return () => mql.removeEventListener('change', onChange)
+  }, [query])
+
+  return matches
+}
+
+/** 데스크톱(마스터-디테일 레이아웃) 여부 */
+export function useIsDesktop(): boolean {
+  return useMediaQuery('(min-width: 900px)')
+}
+
 /* ── 해시 라우터 ──────────────────────────────────────────────── */
 export function useHashRoute(): [string, (to: string) => void] {
   const [hash, setHash] = useState(() => window.location.hash.replace(/^#/, '') || '/')

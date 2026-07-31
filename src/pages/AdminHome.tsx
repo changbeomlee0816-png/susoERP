@@ -84,7 +84,7 @@ export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
         }
       />
 
-      <div className="container">
+      <div className="container wide">
         <h1 className="large-title">설문조사</h1>
         <p className="subtitle">
           {cloud ? (
@@ -96,7 +96,11 @@ export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
           )}
         </p>
 
-        <button className="btn btn-primary btn-lg btn-block" onClick={() => setShowNew(true)}>
+        <button
+          className="btn btn-primary btn-lg btn-block"
+          style={{ maxWidth: 340 }}
+          onClick={() => setShowNew(true)}
+        >
           + 새 설문 만들기
         </button>
 
@@ -121,45 +125,60 @@ export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
             </div>
           </div>
         ) : (
-          <div className="card">
+          <div className="survey-grid">
             {rows.map(({ survey, count }) => (
-              <div key={survey.id} className="list-row" style={{ cursor: 'default' }}>
+              <div key={survey.id} className="survey-card">
                 <div
-                  className="grow"
-                  style={{ cursor: 'pointer' }}
+                  className="survey-card-head"
                   onClick={() => navigate(`/admin/responses/${survey.id}`)}
                 >
-                  <div className="row-title">{survey.title}</div>
-                  <div className="row-sub">
-                    {survey.questions.filter((q) => q.type !== 'section').length}문항 · 응답 {count}건
-                    {!survey.published && ' · 마감됨'}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span className="survey-card-title" style={{ flex: 1, minWidth: 0 }}>
+                      {survey.title}
+                    </span>
+                    {survey.published ? (
+                      <span className="badge green">모집 중</span>
+                    ) : (
+                      <span className="badge gray">마감</span>
+                    )}
+                  </div>
+                  <div className="survey-card-meta">
+                    {survey.questions.filter((q) => q.type !== 'section').length}문항 · 응답{' '}
+                    <strong style={{ color: count > 0 ? 'var(--accent)' : undefined }}>
+                      {count}건
+                    </strong>
                   </div>
                 </div>
-                {count > 0 && <span className="badge blue">{count}</span>}
-                <button
-                  className="icon-btn"
-                  title="링크"
-                  onClick={() => setShareTarget(survey)}
-                  aria-label="링크 공유"
-                >
-                  🔗
-                </button>
-                <button
-                  className="icon-btn"
-                  title="편집"
-                  onClick={() => navigate(`/admin/edit/${survey.id}`)}
-                  aria-label="편집"
-                >
-                  ✏️
-                </button>
-                <button
-                  className="icon-btn"
-                  title="삭제"
-                  onClick={() => setDeleteTarget(survey)}
-                  aria-label="삭제"
-                >
-                  🗑
-                </button>
+
+                <div className="survey-card-foot">
+                  <button
+                    className="btn btn-small"
+                    onClick={() => navigate(`/admin/responses/${survey.id}`)}
+                  >
+                    응답 보기
+                  </button>
+                  <button
+                    className="btn btn-small"
+                    onClick={() => navigate(`/admin/edit/${survey.id}`)}
+                  >
+                    편집
+                  </button>
+                  <button
+                    className="btn btn-small btn-primary"
+                    onClick={() => setShareTarget(survey)}
+                  >
+                    링크
+                  </button>
+                  <span style={{ flex: 1 }} />
+                  <button
+                    className="icon-btn"
+                    title="삭제"
+                    onClick={() => setDeleteTarget(survey)}
+                    aria-label="삭제"
+                  >
+                    🗑
+                  </button>
+                </div>
               </div>
             ))}
           </div>

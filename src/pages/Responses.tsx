@@ -6,6 +6,7 @@ import {
   Segmented,
   Sheet,
   useCopy,
+  useIsDesktop,
   useToast,
 } from '../components/ui'
 import {
@@ -43,7 +44,9 @@ export function Responses({
   const [openId, setOpenId] = useState<string | null>(null)
   const [share, setShare] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<SurveyResponse | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [newIds, setNewIds] = useState<Set<string>>(new Set())
+  const desktop = useIsDesktop()
   const seenRef = useRef<Set<string>>(new Set())
   const firstLoadRef = useRef(true)
   const loadedRef = useRef(false)
@@ -80,6 +83,14 @@ export function Responses({
   useEffect(() => {
     void load()
   }, [load])
+
+  // 넓은 화면에서는 항상 오른쪽에 한 건이 열려 있게 합니다.
+  useEffect(() => {
+    if (!desktop || !responses?.length) return
+    if (!selectedId || !responses.some((r) => r.id === selectedId)) {
+      setSelectedId(responses[0].id)
+    }
+  }, [desktop, responses, selectedId])
 
   // 새 응답 자동 반영
   useEffect(() => {
@@ -160,7 +171,7 @@ export function Responses({
         }
       />
 
-      <div className="container">
+      <div className="container wide">
         {error && (
           <div className="card card-pad" style={{ marginBottom: 14 }}>
             <p className="hint" style={{ color: 'var(--red)', margin: 0 }}>
@@ -225,6 +236,53 @@ export function Responses({
                   <p className="hint">🔗 버튼으로 링크를 복사해 환자에게 보내보세요.</p>
                 </div>
               </div>
+            ) : desktop ? (
+              <div className="split">
+                <div className="card pane">
+                  {responses.map((r) => (
+                    <button
+                      key={r.id}
+                      className={`pick-row${selectedId === r.id ? ' on' : ''}`}
+                      onClick={() => setSelectedId(r.id)}
+                    >
+                      <span className="grow" style={{ flex: 1, minWidth: 0 }}>
+                        <span className="row-title" style={{ display: 'block' }}>
+                          {primaryLine(survey!, r)}
+                        </span>
+                        <span className="row-sub" style={{ display: 'block' }}>
+                          {formatDateTime(r.createdAt)}
+                        </span>
+                      </span>
+                      {newIds.has(r.id) && <span className="badge green">NEW</span>}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="pane">
+                  {(() => {
+                    const selected = responses.find((r) => r.id === selectedId)
+                    if (!selected) {
+                      return (
+                        <div className="card">
+                          <div className="empty">
+                            <p className="hint" style={{ margin: 0 }}>
+                              왼쪽에서 응답을 선택하세요.
+                            </p>
+                          </div>
+                        </div>
+                      )
+                    }
+                    return (
+                      <DetailPane
+                        survey={survey!}
+                        response={selected}
+                        format={format}
+                        onDelete={() => setDeleteTarget(selected)}
+                      />
+                    )
+                  })()}
+                </div>
+              </div>
             ) : (
               responses.map((r) => (
                 <ResponseCard
@@ -271,6 +329,60 @@ function primaryLine(survey: Survey, response: SurveyResponse): string {
     }
   }
   return '무기명 응답'
+}
+
+/** 넓은 화면에서 오른쪽에 고정되는 상세 패널 */
+function DetailPane({
+  survey,
+  response,
+  format,
+  onDelete,
+}: {
+  survey: Survey
+  response: SurveyResponse
+  format: ChartFormat
+  onDelete: () => void
+}) {
+  const copy = useCopy()
+  const [copied, setCopied] = useState(false)
+  const text = useMemo(() => toChartText(survey, response, format), [survey, response, format])
+
+  const onCopy = async () => {
+    const ok = await copy(text, '차트에 붙여넣을 내용을 복사했습니다')
+    if (ok) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1800)
+    }
+  }
+
+  return (
+    <div className="card card-pad">
+      <div className="pane-title">
+        <h2>{primaryLine(survey, response)}</h2>
+        <button
+          className={`btn btn-small ${copied ? 'btn-success' : 'btn-primary'}`}
+          onClick={onCopy}
+        >
+          {copied ? '복사됨' : '차트 복사'}
+        </button>
+      </div>
+      <p className="hint" style={{ margin: '0 0 12px' }}>
+        {formatDateTime(response.createdAt)} 제출
+      </p>
+      <pre className="chart-box" style={{ maxHeight: 'calc(100dvh - 320px)' }}>
+        {text}
+      </pre>
+      <div className="btn-row" style={{ marginTop: 12 }}>
+        <button className="btn btn-small" onClick={onCopy}>
+          복사
+        </button>
+        <span style={{ flex: 1 }} />
+        <button className="btn btn-small btn-danger" onClick={onDelete}>
+          응답 삭제
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function ResponseCard({
