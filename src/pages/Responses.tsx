@@ -46,6 +46,7 @@ export function Responses({
   const [newIds, setNewIds] = useState<Set<string>>(new Set())
   const seenRef = useRef<Set<string>>(new Set())
   const firstLoadRef = useRef(true)
+  const loadedRef = useRef(false)
   const copy = useCopy()
   const toast = useToast()
 
@@ -66,19 +67,19 @@ export function Responses({
         firstLoadRef.current = false
 
         setResponses(all)
+        loadedRef.current = true
         setError('')
       } catch (e) {
         if (!silent) setError(e instanceof Error ? e.message : String(e))
-        if (responses === null) setResponses([])
+        if (!loadedRef.current) setResponses([])
       }
     },
-    [surveyId, responses],
+    [surveyId],
   )
 
   useEffect(() => {
     void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [surveyId])
+  }, [load])
 
   // 새 응답 자동 반영
   useEffect(() => {
