@@ -1,0 +1,233 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ConfirmSheet, LinkBox, Loading, NavBar, Sheet, useToast } from '../components/ui'
+import { getConfig, isCloudMode } from '../lib/config'
+import { newSurveyFromTemplate, TEMPLATES } from '../lib/templates'
+import { patientUrl } from '../lib/links'
+import { getStore } from '../store'
+import { setAdminToken } from '../store/adminKeys'
+import type { Survey } from '../types'
+
+interface Row {
+  survey: Survey
+  count: number
+}
+
+export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
+  const [rows, setRows] = useState<Row[] | null>(null)
+  const [error, setError] = useState('')
+  const [showNew, setShowNew] = useState(false)
+  const [shareTarget, setShareTarget] = useState<Survey | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Survey | null>(null)
+  const toast = useToast()
+  const cloud = isCloudMode()
+
+  const load = useCallback(async () => {
+    try {
+      const store = getStore()
+      const surveys = await store.listSurveys()
+      const counts = await Promise.all(
+        surveys.map((s) => store.countResponses(s.id).catch(() => 0)),
+      )
+      setRows(surveys.map((s, i) => ({ survey: s, count: counts[i] })))
+      setError('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setRows([])
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // 목록에 머무는 동안 응답 수를 주기적으로 갱신합니다.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load()
+    }, 15000)
+    return () => clearInterval(timer)
+  }, [load])
+
+  const create = async (templateKey: string) => {
+    const survey = newSurveyFromTemplate(templateKey)
+    try {
+      const result = await getStore().createSurvey(survey)
+      if (result.adminToken) setAdminToken(survey.id, result.adminToken)
+      setShowNew(false)
+      navigate(`/admin/edit/${survey.id}`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '설문을 만들지 못했습니다.')
+    }
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    try {
+      await getStore().deleteSurvey(deleteTarget.id)
+      toast('삭제했습니다')
+      setDeleteTarget(null)
+      void load()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '삭제하지 못했습니다.')
+      setDeleteTarget(null)
+    }
+  }
+
+  return (
+    <div className="app">
+      <NavBar
+        title={getConfig().clinicName}
+        right={
+          <button className="btn-plain icon-btn" onClick={() => navigate('/admin/settings')}>
+            설정
+          </button>
+        }
+      />
+
+      <div className="container">
+        <h1 className="large-title">설문조사</h1>
+        <p className="subtitle">
+          {cloud ? (
+            <>
+              <span className="live-dot" /> 실시간 수집 중 · 환자가 제출하면 바로 확인됩니다
+            </>
+          ) : (
+            '이 기기에 저장 중 · 여러 기기에서 모으려면 설정에서 서버를 연결하세요'
+          )}
+        </p>
+
+        <button className="btn btn-primary btn-lg btn-block" onClick={() => setShowNew(true)}>
+          + 새 설문 만들기
+        </button>
+
+        {error && (
+          <div className="card card-pad" style={{ marginTop: 16 }}>
+            <p className="hint" style={{ color: 'var(--red)', margin: 0 }}>
+              {error}
+            </p>
+          </div>
+        )}
+
+        <div className="section-label">내 설문</div>
+
+        {rows === null ? (
+          <Loading />
+        ) : rows.length === 0 ? (
+          <div className="card">
+            <div className="empty">
+              <div className="empty-emoji">📋</div>
+              <p style={{ color: 'var(--label)' }}>아직 만든 설문이 없습니다.</p>
+              <p className="hint">위 버튼을 눌러 초진 문진표부터 만들어 보세요.</p>
+            </div>
+          </div>
+        ) : (
+          <div className="card">
+            {rows.map(({ survey, count }) => (
+              <div key={survey.id} className="list-row" style={{ cursor: 'default' }}>
+                <div
+                  className="grow"
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => navigate(`/admin/responses/${survey.id}`)}
+                >
+                  <div className="row-title">{survey.title}</div>
+                  <div className="row-sub">
+                    {survey.questions.filter((q) => q.type !== 'section').length}문항 · 응답 {count}건
+                    {!survey.published && ' · 마감됨'}
+                  </div>
+                </div>
+                {count > 0 && <span className="badge blue">{count}</span>}
+                <button
+                  className="icon-btn"
+                  title="링크"
+                  onClick={() => setShareTarget(survey)}
+                  aria-label="링크 공유"
+                >
+                  🔗
+                </button>
+                <button
+                  className="icon-btn"
+                  title="편집"
+                  onClick={() => navigate(`/admin/edit/${survey.id}`)}
+                  aria-label="편집"
+                >
+                  ✏️
+                </button>
+                <button
+                  className="icon-btn"
+                  title="삭제"
+                  onClick={() => setDeleteTarget(survey)}
+                  aria-label="삭제"
+                >
+                  🗑
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <Sheet open={showNew} onClose={() => setShowNew(false)} title="어떤 설문을 만들까요?">
+        <p className="hint" style={{ marginTop: 0 }}>
+          템플릿으로 시작한 뒤 문항을 자유롭게 고칠 수 있습니다. (질문 최대 50개)
+        </p>
+        <div className="card" style={{ marginTop: 14 }}>
+          {TEMPLATES.map((t) => (
+            <button key={t.key} className="list-row" onClick={() => void create(t.key)}>
+              <span style={{ fontSize: 26 }}>{t.emoji}</span>
+              <span className="grow">
+                <span className="row-title" style={{ display: 'block' }}>
+                  {t.name}
+                </span>
+                <span className="row-sub" style={{ display: 'block', whiteSpace: 'normal' }}>
+                  {t.summary}
+                </span>
+              </span>
+              <span className="chevron">›</span>
+            </button>
+          ))}
+        </div>
+      </Sheet>
+
+      <Sheet open={Boolean(shareTarget)} onClose={() => setShareTarget(null)} title="환자용 링크">
+        {shareTarget && <ShareBody survey={shareTarget} />}
+      </Sheet>
+
+      <ConfirmSheet
+        open={Boolean(deleteTarget)}
+        title={`'${deleteTarget?.title ?? ''}' 설문을 삭제할까요?`}
+        message="설문과 함께 수집된 응답도 모두 삭제됩니다. 되돌릴 수 없습니다."
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
+  )
+}
+
+export function ShareBody({ survey }: { survey: Survey }) {
+  const url = patientUrl(survey.id)
+  return (
+    <div>
+      <p className="hint" style={{ marginTop: 0 }}>
+        이 링크를 문자·카카오톡으로 보내거나 태블릿에서 열어 환자에게 보여주세요.
+      </p>
+      <div style={{ marginTop: 12 }}>
+        <LinkBox url={url} />
+      </div>
+      <div className="divider" />
+      <div style={{ textAlign: 'center' }}>
+        <img
+          className="qr"
+          width={168}
+          height={168}
+          alt="설문 QR 코드"
+          src={`https://api.qrserver.com/v1/create-qr-code/?size=280x280&margin=0&data=${encodeURIComponent(
+            url,
+          )}`}
+        />
+        <p className="hint" style={{ marginTop: 10 }}>
+          대기실에 붙여두면 환자가 휴대폰으로 바로 작성할 수 있습니다.
+        </p>
+      </div>
+    </div>
+  )
+}
