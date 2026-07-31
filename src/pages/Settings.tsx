@@ -33,11 +33,11 @@ export function Settings({ navigate }: { navigate: (to: string) => void }) {
   const connect = () => {
     const trimmedUrl = url.trim().replace(/\/+$/, '')
     const trimmedKey = anonKey.trim()
-    if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(trimmedUrl)) {
+    if (!/^https:\/\/[a-z0-9.-]+$/i.test(trimmedUrl)) {
       toast('Project URL 형식을 확인해 주세요. (https://xxxx.supabase.co)')
       return
     }
-    if (trimmedKey.length < 30) {
+    if (trimmedKey.length < 20) {
       toast('anon public key 를 다시 확인해 주세요.')
       return
     }
