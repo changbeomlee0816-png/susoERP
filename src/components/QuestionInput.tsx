@@ -1,4 +1,21 @@
+import { SignaturePad } from './SignaturePad'
 import type { Answer, Question } from '../types'
+
+/** 키(cm)·몸무게(kg) 로 BMI 를 계산합니다. */
+export function bmiOf(heightCm: number, weightKg: number): number | null {
+  if (!heightCm || !weightKg || heightCm < 50 || heightCm > 250) return null
+  const m = heightCm / 100
+  const bmi = weightKg / (m * m)
+  return Number.isFinite(bmi) ? Math.round(bmi * 10) / 10 : null
+}
+
+function formatPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 11)
+  if (digits.length <= 3) return digits
+  if (digits.length <= 7) return `${digits.slice(0, 3)}-${digits.slice(3)}`
+  if (digits.length <= 10) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`
+  return `${digits.slice(0, 3)}-${digits.slice(3, 7)}-${digits.slice(7)}`
+}
 
 interface Props {
   question: Question
@@ -72,6 +89,75 @@ export function QuestionInput({ question: q, answer, onChange, invalid }: Props)
             type="date"
             value={typeof value === 'string' ? value : ''}
             onChange={(e) => set(e.target.value)}
+          />
+        )
+
+      case 'time':
+        return (
+          <input
+            className="input"
+            type="time"
+            value={typeof value === 'string' ? value : ''}
+            onChange={(e) => set(e.target.value)}
+          />
+        )
+
+      case 'phone':
+        return (
+          <input
+            className="input"
+            type="tel"
+            inputMode="numeric"
+            placeholder={q.placeholder || '010-0000-0000'}
+            value={typeof value === 'string' ? value : ''}
+            onChange={(e) => set(formatPhone(e.target.value))}
+          />
+        )
+
+      case 'bmi': {
+        const height = typeof value === 'number' ? value : null
+        const weight = answer?.text ? Number(answer.text) : null
+        const bmi = height && weight ? bmiOf(height, weight) : null
+        return (
+          <div>
+            <div className="grid-2">
+              <div>
+                <span className="unit-label">키 (cm)</span>
+                <input
+                  className="input"
+                  type="number"
+                  inputMode="decimal"
+                  value={height ?? ''}
+                  onChange={(e) =>
+                    set(e.target.value === '' ? null : Number(e.target.value), answer?.text ?? '')
+                  }
+                />
+              </div>
+              <div>
+                <span className="unit-label">몸무게 (kg)</span>
+                <input
+                  className="input"
+                  type="number"
+                  inputMode="decimal"
+                  value={answer?.text ?? ''}
+                  onChange={(e) => set(height, e.target.value)}
+                />
+              </div>
+            </div>
+            {bmi !== null && (
+              <p className="hint" style={{ margin: '8px 0 0' }}>
+                체질량지수(BMI) <strong style={{ color: 'var(--accent)' }}>{bmi}</strong>
+              </p>
+            )}
+          </div>
+        )
+      }
+
+      case 'signature':
+        return (
+          <SignaturePad
+            value={typeof value === 'string' && value ? value : null}
+            onChange={(dataUrl) => set(dataUrl)}
           />
         )
 
@@ -268,6 +354,8 @@ export function isAnswered(q: Question, a: Answer | undefined): boolean {
   if (q.type === 'checkbox') return Array.isArray(value) && value.length > 0
   if (q.type === 'consent') return value === true
   if (q.type === 'yesno') return typeof value === 'boolean'
+  if (q.type === 'bmi') return typeof value === 'number' && Boolean(a.text?.trim())
+  if (q.type === 'signature') return typeof value === 'string' && value.startsWith('data:image')
   if (value === null || value === undefined) return false
   if (typeof value === 'string') return value.trim() !== ''
   return true

@@ -17,11 +17,41 @@ import {
   toCsv,
   type ChartFormat,
 } from '../lib/chartText'
+import { getConfig } from '../lib/config'
+import { playChime, setTitleBadge } from '../lib/notify'
+import { getReadIds, markAllRead, markRead } from '../lib/readState'
 import { getStore } from '../store'
 import type { Survey, SurveyResponse } from '../types'
 import { ShareBody } from './AdminHome'
 
 const POLL_MS = 5000
+
+type RangeKey = 'today' | 'week' | 'all'
+
+const RANGE_OPTIONS: { value: RangeKey; label: string }[] = [
+  { value: 'today', label: '오늘' },
+  { value: 'week', label: '7일' },
+  { value: 'all', label: '전체' },
+]
+
+function withinRange(iso: string, range: RangeKey): boolean {
+  if (range === 'all') return true
+  const created = new Date(iso)
+  const now = new Date()
+  if (range === 'today') return created.toDateString() === now.toDateString()
+  return now.getTime() - created.getTime() <= 7 * 24 * 60 * 60 * 1000
+}
+
+/** 이름·자유입력 등 모든 답 안에서 검색합니다. */
+function matchesQuery(survey: Survey, response: SurveyResponse, query: string): boolean {
+  const q = query.trim().toLowerCase()
+  if (!q) return true
+  const byId = new Map(response.answers.map((a) => [a.questionId, a]))
+  return survey.questions.some((question) => {
+    const text = formatAnswer(question, byId.get(question.id))
+    return text.toLowerCase().includes(q) || question.title.toLowerCase().includes(q)
+  })
+}
 
 const FORMAT_OPTIONS: { value: ChartFormat; label: string }[] = [
   { value: 'detail', label: '상세' },
@@ -46,6 +76,10 @@ export function Responses({
   const [deleteTarget, setDeleteTarget] = useState<SurveyResponse | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [newIds, setNewIds] = useState<Set<string>>(new Set())
+  const [query, setQuery] = useState('')
+  const [range, setRange] = useState<RangeKey>('all')
+  const [unreadOnly, setUnreadOnly] = useState(false)
+  const [readIds, setReadIds] = useState<Set<string>>(() => getReadIds(surveyId))
   const desktop = useIsDesktop()
   const seenRef = useRef<Set<string>>(new Set())
   const firstLoadRef = useRef(true)
@@ -64,7 +98,8 @@ export function Responses({
         const incoming = all.filter((r) => !seenRef.current.has(r.id)).map((r) => r.id)
         if (!firstLoadRef.current && incoming.length > 0) {
           setNewIds(new Set(incoming))
-          setTimeout(() => setNewIds(new Set()), 2600)
+          playChime()
+          setTimeout(() => setNewIds(new Set()), 4000)
         }
         all.forEach((r) => seenRef.current.add(r.id))
         firstLoadRef.current = false
@@ -84,13 +119,44 @@ export function Responses({
     void load()
   }, [load])
 
+  const filtered = useMemo(() => {
+    if (!responses || !survey) return responses ?? []
+    return responses.filter(
+      (r) =>
+        withinRange(r.createdAt, range) &&
+        matchesQuery(survey, r, query) &&
+        (!unreadOnly || !readIds.has(r.id)),
+    )
+  }, [responses, survey, range, query, unreadOnly, readIds])
+
+  const unread = useMemo(
+    () => (responses ?? []).filter((r) => !readIds.has(r.id)).length,
+    [responses, readIds],
+  )
+
+  // 안 읽은 응답 수를 탭 제목에 표시합니다.
+  useEffect(() => {
+    const base = survey?.title ? `${survey.title} · 강동유외과 설문조사` : '강동유외과 설문조사'
+    setTitleBadge(unread, base)
+    return () => setTitleBadge(0, '강동유외과 설문조사')
+  }, [unread, survey?.title])
+
+  const openResponse = useCallback(
+    (id: string) => {
+      setSelectedId(id)
+      markRead(surveyId, id)
+      setReadIds((prev) => (prev.has(id) ? prev : new Set(prev).add(id)))
+    },
+    [surveyId],
+  )
+
   // 넓은 화면에서는 항상 오른쪽에 한 건이 열려 있게 합니다.
   useEffect(() => {
-    if (!desktop || !responses?.length) return
-    if (!selectedId || !responses.some((r) => r.id === selectedId)) {
-      setSelectedId(responses[0].id)
+    if (!desktop || filtered.length === 0) return
+    if (!selectedId || !filtered.some((r) => r.id === selectedId)) {
+      openResponse(filtered[0].id)
     }
-  }, [desktop, responses, selectedId])
+  }, [desktop, filtered, selectedId, openResponse])
 
   // 새 응답 자동 반영
   useEffect(() => {
@@ -106,16 +172,16 @@ export function Responses({
   }, [load])
 
   const copyAll = async () => {
-    if (!survey || !responses?.length) return
-    const text = responses
+    if (!survey || !filtered.length) return
+    const text = filtered
       .map((r) => toChartText(survey, r, format))
       .join('\n\n────────────────────\n\n')
-    await copy(text, `응답 ${responses.length}건을 복사했습니다`)
+    await copy(text, `응답 ${filtered.length}건을 복사했습니다`)
   }
 
   const downloadCsv = () => {
-    if (!survey || !responses) return
-    const blob = new Blob([toCsv(survey, responses)], { type: 'text/csv;charset=utf-8;' })
+    if (!survey || !filtered.length) return
+    const blob = new Blob([toCsv(survey, filtered)], { type: 'text/csv;charset=utf-8;' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -172,6 +238,7 @@ export function Responses({
       />
 
       <div className="container wide">
+        <div className="screen-area">
         {error && (
           <div className="card card-pad" style={{ marginBottom: 14 }}>
             <p className="hint" style={{ color: 'var(--red)', margin: 0 }}>
@@ -180,16 +247,32 @@ export function Responses({
           </div>
         )}
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          <div style={{ flex: 1 }}>
             <div className="large-title" style={{ margin: 0, fontSize: 30 }}>
               {responses?.length ?? 0}
               <span style={{ fontSize: 17, fontWeight: 500, marginLeft: 6 }}>건</span>
+              {unread > 0 && (
+                <span className="badge blue" style={{ marginLeft: 10, verticalAlign: 'middle' }}>
+                  안 읽음 {unread}
+                </span>
+              )}
             </div>
             <p className="hint" style={{ margin: 0 }}>
               <span className="live-dot" /> 새 응답이 오면 자동으로 표시됩니다
             </p>
           </div>
+          {unread > 0 && (
+            <button
+              className="btn btn-small"
+              onClick={() => {
+                markAllRead(surveyId, (responses ?? []).map((r) => r.id))
+                setReadIds(getReadIds(surveyId))
+              }}
+            >
+              모두 읽음
+            </button>
+          )}
         </div>
 
         <Segmented
@@ -204,7 +287,24 @@ export function Responses({
         {tab === 'list' ? (
           <>
             <div style={{ margin: '16px 0 12px' }}>
-              <div className="section-label" style={{ margin: '0 4px 6px' }}>
+              <div className="filter-bar">
+                <input
+                  className="input search-input"
+                  type="search"
+                  placeholder="이름·증상·약 이름으로 검색"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                <Segmented value={range} onChange={setRange} options={RANGE_OPTIONS} />
+                <button
+                  className={`btn btn-small${unreadOnly ? ' btn-primary' : ''}`}
+                  onClick={() => setUnreadOnly((v) => !v)}
+                >
+                  안 읽은 것만
+                </button>
+              </div>
+
+              <div className="section-label" style={{ margin: '16px 4px 6px' }}>
                 차트 붙여넣기 형식
               </div>
               <Segmented value={format} onChange={setFormat} options={FORMAT_OPTIONS} />
@@ -212,16 +312,21 @@ export function Responses({
                 <button
                   className="btn btn-small"
                   onClick={() => void copyAll()}
-                  disabled={!responses?.length}
+                  disabled={!filtered.length}
                 >
-                  전체 복사
+                  {query || range !== 'all' || unreadOnly
+                    ? `보이는 ${filtered.length}건 복사`
+                    : '전체 복사'}
+                </button>
+                <button className="btn btn-small" onClick={downloadCsv} disabled={!filtered.length}>
+                  CSV 저장
                 </button>
                 <button
                   className="btn btn-small"
-                  onClick={downloadCsv}
-                  disabled={!responses?.length}
+                  onClick={() => window.print()}
+                  disabled={!filtered.length}
                 >
-                  CSV 저장
+                  인쇄 · PDF
                 </button>
               </div>
             </div>
@@ -236,15 +341,24 @@ export function Responses({
                   <p className="hint">🔗 버튼으로 링크를 복사해 환자에게 보내보세요.</p>
                 </div>
               </div>
+            ) : filtered.length === 0 ? (
+              <div className="card">
+                <div className="empty">
+                  <div className="empty-emoji">🔍</div>
+                  <p style={{ color: 'var(--label)' }}>조건에 맞는 응답이 없습니다.</p>
+                  <p className="hint">검색어나 기간을 바꿔보세요.</p>
+                </div>
+              </div>
             ) : desktop ? (
               <div className="split">
-                <div className="card pane">
-                  {responses.map((r) => (
+                <div className="card pane no-print">
+                  {filtered.map((r) => (
                     <button
                       key={r.id}
                       className={`pick-row${selectedId === r.id ? ' on' : ''}`}
-                      onClick={() => setSelectedId(r.id)}
+                      onClick={() => openResponse(r.id)}
                     >
+                      {!readIds.has(r.id) && <span className="unread-dot" aria-label="안 읽음" />}
                       <span className="grow" style={{ flex: 1, minWidth: 0 }}>
                         <span className="row-title" style={{ display: 'block' }}>
                           {primaryLine(survey!, r)}
@@ -260,7 +374,7 @@ export function Responses({
 
                 <div className="pane">
                   {(() => {
-                    const selected = responses.find((r) => r.id === selectedId)
+                    const selected = filtered.find((r) => r.id === selectedId)
                     if (!selected) {
                       return (
                         <div className="card">
@@ -284,7 +398,7 @@ export function Responses({
                 </div>
               </div>
             ) : (
-              responses.map((r) => (
+              filtered.map((r) => (
                 <ResponseCard
                   key={r.id}
                   survey={survey!}
@@ -292,14 +406,37 @@ export function Responses({
                   format={format}
                   open={openId === r.id}
                   isNew={newIds.has(r.id)}
-                  onToggle={() => setOpenId(openId === r.id ? null : r.id)}
+                  unread={!readIds.has(r.id)}
+                  onToggle={() => {
+                    const next = openId === r.id ? null : r.id
+                    setOpenId(next)
+                    if (next) openResponse(r.id)
+                  }}
                   onDelete={() => setDeleteTarget(r)}
                 />
               ))
             )}
           </>
         ) : (
-          <Summary survey={survey} responses={responses || []} />
+          <Summary survey={survey} responses={filtered} />
+        )}
+        </div>
+
+        {/* 인쇄할 때만 나오는 부분: 지금 화면에 걸러진 응답 전체 */}
+        {survey && (
+          <div className="print-only">
+            <h1 style={{ fontSize: 18, margin: '0 0 4px' }}>{survey.title}</h1>
+            <p style={{ fontSize: 12, color: '#555', margin: '0 0 14px' }}>
+              {getConfig().clinicName} · 출력 {formatDateTime(new Date().toISOString())} · 총{' '}
+              {filtered.length}건
+            </p>
+            {filtered.map((r) => (
+              <div className="print-item" key={r.id}>
+                <pre className="chart-box">{toChartText(survey, r, format)}</pre>
+                <SignatureBlock survey={survey} response={r} />
+              </div>
+            ))}
+          </div>
         )}
       </div>
 
@@ -329,6 +466,38 @@ function primaryLine(survey: Survey, response: SurveyResponse): string {
     }
   }
   return '무기명 응답'
+}
+
+/** 서명 문항의 이미지들 */
+function signatureImages(
+  survey: Survey,
+  response: SurveyResponse,
+): { id: string; label: string; src: string }[] {
+  const byId = new Map(response.answers.map((a) => [a.questionId, a]))
+  return survey.questions
+    .filter((q) => q.type === 'signature')
+    .map((q) => ({ q, value: byId.get(q.id)?.value }))
+    .filter((x): x is { q: (typeof survey.questions)[number]; value: string } =>
+      typeof x.value === 'string' && x.value.startsWith('data:image'),
+    )
+    .map(({ q, value }) => ({ id: q.id, label: labelOf(q), src: value }))
+}
+
+function SignatureBlock({ survey, response }: { survey: Survey; response: SurveyResponse }) {
+  const images = signatureImages(survey, response)
+  if (images.length === 0) return null
+  return (
+    <div style={{ marginTop: 12 }}>
+      {images.map((img) => (
+        <div key={img.id}>
+          <div className="section-label" style={{ margin: '0 0 6px' }}>
+            {img.label}
+          </div>
+          <img className="sign-image" src={img.src} alt={`${img.label} 이미지`} />
+        </div>
+      ))}
+    </div>
+  )
 }
 
 /** 넓은 화면에서 오른쪽에 고정되는 상세 패널 */
@@ -372,7 +541,8 @@ function DetailPane({
       <pre className="chart-box" style={{ maxHeight: 'calc(100dvh - 320px)' }}>
         {text}
       </pre>
-      <div className="btn-row" style={{ marginTop: 12 }}>
+      <SignatureBlock survey={survey} response={response} />
+      <div className="btn-row no-print" style={{ marginTop: 12 }}>
         <button className="btn btn-small" onClick={onCopy}>
           복사
         </button>
@@ -391,6 +561,7 @@ function ResponseCard({
   format,
   open,
   isNew,
+  unread,
   onToggle,
   onDelete,
 }: {
@@ -399,6 +570,7 @@ function ResponseCard({
   format: ChartFormat
   open: boolean
   isNew: boolean
+  unread: boolean
   onToggle: () => void
   onDelete: () => void
 }) {
@@ -420,6 +592,7 @@ function ResponseCard({
   return (
     <div className={`resp-card${isNew ? ' new-flash' : ''}`}>
       <div className="resp-head">
+        {unread && <span className="unread-dot" aria-label="안 읽음" />}
         <div className="grow" style={{ flex: 1, minWidth: 0 }} onClick={onToggle}>
           <div className="resp-name">
             {primaryLine(survey, response)}
@@ -445,6 +618,7 @@ function ResponseCard({
       {open && (
         <div style={{ padding: '0 16px 16px' }}>
           <pre className="chart-box">{text}</pre>
+          <SignatureBlock survey={survey} response={response} />
           <div className="btn-row" style={{ marginTop: 10 }}>
             <button className="btn btn-small" onClick={onCopy}>
               복사

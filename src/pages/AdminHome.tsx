@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ConfirmSheet, LinkBox, Loading, NavBar, Sheet, useToast } from '../components/ui'
 import { getConfig, isCloudMode } from '../lib/config'
+import { shortId } from '../lib/id'
 import { newSurveyFromTemplate, TEMPLATES } from '../lib/templates'
 import { patientUrl } from '../lib/links'
 import { getStore } from '../store'
@@ -57,6 +58,42 @@ export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
       navigate(`/admin/edit/${survey.id}`)
     } catch (e) {
       toast(e instanceof Error ? e.message : '설문을 만들지 못했습니다.')
+    }
+  }
+
+  /** 문항을 그대로 둔 채 새 설문(새 링크)으로 복제합니다. */
+  const duplicate = async (source: Survey) => {
+    const now = new Date().toISOString()
+    const idMap = new Map<string, string>()
+    const questions = source.questions.map((q) => {
+      const nextId = shortId(8)
+      idMap.set(q.id, nextId)
+      return { ...q, id: nextId, options: q.options?.map((o) => ({ ...o })) }
+    })
+    // 조건부 표시가 가리키는 문항 id 도 새 id 로 옮겨줍니다.
+    for (const q of questions) {
+      if (q.showIf?.questionId) {
+        const mapped = idMap.get(q.showIf.questionId)
+        q.showIf = mapped ? { ...q.showIf, questionId: mapped } : undefined
+      }
+    }
+
+    const copy: Survey = {
+      ...source,
+      id: shortId(10),
+      title: `${source.title} 사본`,
+      questions,
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    try {
+      const result = await getStore().createSurvey(copy)
+      if (result.adminToken) setAdminToken(copy.id, result.adminToken)
+      toast('복제했습니다')
+      void load()
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '복제하지 못했습니다.')
     }
   }
 
@@ -170,6 +207,14 @@ export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
                     링크
                   </button>
                   <span style={{ flex: 1 }} />
+                  <button
+                    className="icon-btn"
+                    title="복제"
+                    onClick={() => void duplicate(survey)}
+                    aria-label="복제"
+                  >
+                    ⧉
+                  </button>
                   <button
                     className="icon-btn"
                     title="삭제"

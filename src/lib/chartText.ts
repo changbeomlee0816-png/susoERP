@@ -35,6 +35,16 @@ export function formatAnswer(question: Question, answer: Answer | undefined): st
       return withText('')
     case 'consent':
       return value === true ? '동의' : value === false ? '미동의' : ''
+    case 'bmi': {
+      const height = typeof value === 'number' ? value : null
+      const weight = text ? Number(text) : null
+      if (!height || !weight) return ''
+      const m = height / 100
+      const bmi = Math.round((weight / (m * m)) * 10) / 10
+      return `${height}cm / ${weight}kg (BMI ${bmi})`
+    }
+    case 'signature':
+      return typeof value === 'string' && value.startsWith('data:image') ? '서명함' : ''
     case 'scale':
       return value === null || value === undefined || value === ''
         ? ''

@@ -12,7 +12,16 @@ import {
 } from '../components/ui'
 import { shortId } from '../lib/id'
 import { getStore } from '../store'
-import { MAX_QUESTIONS, type Answer, type Question, type QuestionType, type Survey } from '../types'
+import { conditionSources, describeCondition, isVisible } from '../lib/conditions'
+import {
+  MAX_QUESTIONS,
+  type Answer,
+  type Condition,
+  type ConditionOperator,
+  type Question,
+  type QuestionType,
+  type Survey,
+} from '../types'
 import { ShareBody } from './AdminHome'
 
 const TYPE_LABELS: Record<QuestionType, string> = {
@@ -27,10 +36,23 @@ const TYPE_LABELS: Record<QuestionType, string> = {
   scale: '숫자 척도 (NRS)',
   rating: '별점 (5점)',
   date: '날짜',
+  time: '시각',
+  phone: '전화번호',
+  bmi: '키·몸무게 (BMI 자동)',
+  signature: '서명',
   consent: '동의 체크',
 }
 
 const HAS_OPTIONS: QuestionType[] = ['radio', 'checkbox', 'select']
+
+const OPERATOR_LABELS: Record<ConditionOperator, string> = {
+  equals: '이(가) 다음과 같을 때',
+  not_equals: '이(가) 다음이 아닐 때',
+  includes: '에서 다음을 고를 때',
+  answered: '에 답했을 때',
+  gte: '이(가) 다음 값 이상일 때',
+  lte: '이(가) 다음 값 이하일 때',
+}
 
 export function SurveyEditor({
   surveyId,
@@ -48,6 +70,8 @@ export function SurveyEditor({
   const [share, setShare] = useState(false)
   const [deleteId, setDeleteId] = useState<string | null>(null)
   const [previewAnswers, setPreviewAnswers] = useState<Record<string, Answer>>({})
+  const [dragIndex, setDragIndex] = useState<number | null>(null)
+  const [dropIndex, setDropIndex] = useState<number | null>(null)
   const toast = useToast()
   const savedRef = useRef<string>('')
   // 넓은 화면에서는 오른쪽에 환자 화면을 계속 띄워 둡니다.
@@ -143,6 +167,16 @@ export function SurveyEditor({
       ...s,
       questions: s.questions.map((q) => (q.id === id ? { ...q, ...patch } : q)),
     }))
+
+  /** 드래그로 옮기기 */
+  const relocateQuestion = (from: number, to: number) =>
+    update((s) => {
+      if (from === to || to < 0 || to >= s.questions.length) return s
+      const next = [...s.questions]
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      return { ...s, questions: next }
+    })
 
   const moveQuestion = (index: number, delta: number) =>
     update((s) => {
@@ -277,11 +311,54 @@ export function SurveyEditor({
               onChange={(v) => update((s) => ({ ...s, published: v }))}
             />
           </div>
+
+          <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="grow" style={{ flex: 1 }}>
+              <label className="field-label" style={{ marginBottom: 2 }}>
+                단계별로 진행
+              </label>
+              <p className="hint" style={{ margin: 0 }}>
+                구분(§)마다 화면을 나눠 한 단계씩 보여줍니다. 문항이 많을 때 편합니다.
+              </p>
+            </div>
+            <Switch
+              checked={survey.settings?.pageMode === 'steps'}
+              label="단계별로 진행"
+              onChange={(v) =>
+                update((s) => ({
+                  ...s,
+                  settings: { ...s.settings, pageMode: v ? 'steps' : 'single' },
+                }))
+              }
+            />
+          </div>
+
+          <div className="field" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="grow" style={{ flex: 1 }}>
+              <label className="field-label" style={{ marginBottom: 2 }}>
+                작성 중 임시 저장
+              </label>
+              <p className="hint" style={{ margin: 0 }}>
+                환자가 실수로 화면을 닫아도 적던 내용이 그 기기에 남아 이어서 쓸 수 있습니다.
+              </p>
+            </div>
+            <Switch
+              checked={survey.settings?.autosaveDraft !== false}
+              label="작성 중 임시 저장"
+              onChange={(v) =>
+                update((s) => ({ ...s, settings: { ...s.settings, autosaveDraft: v } }))
+              }
+            />
+          </div>
         </div>
 
         <div className="section-label">
           질문 {questionCount} / {MAX_QUESTIONS}
         </div>
+
+        <p className="hint" style={{ margin: '0 0 10px 4px' }}>
+          카드를 끌어서 순서를 바꿀 수 있습니다.
+        </p>
 
         {survey.questions.map((q, index) => (
           <QuestionCard
@@ -289,7 +366,21 @@ export function SurveyEditor({
             question={q}
             index={index}
             total={survey.questions.length}
+            allQuestions={survey.questions}
             open={openId === q.id}
+            dragging={dragIndex === index}
+            dropTarget={dropIndex === index && dragIndex !== null && dragIndex !== index}
+            onDragStart={() => setDragIndex(index)}
+            onDragOver={() => setDropIndex(index)}
+            onDrop={() => {
+              if (dragIndex !== null) relocateQuestion(dragIndex, index)
+              setDragIndex(null)
+              setDropIndex(null)
+            }}
+            onDragEnd={() => {
+              setDragIndex(null)
+              setDropIndex(null)
+            }}
             onToggle={() => setOpenId(openId === q.id ? null : q.id)}
             onPatch={(patch) => patchQuestion(q.id, patch)}
             onMove={(delta) => moveQuestion(index, delta)}
@@ -365,6 +456,151 @@ export function SurveyEditor({
   )
 }
 
+/** 앞 문항의 답에 따라 이 문항을 보여줄지 정하는 편집 UI */
+function ConditionEditor({
+  question,
+  allQuestions,
+  onChange,
+}: {
+  question: Question
+  allQuestions: Question[]
+  onChange: (condition: Condition | undefined) => void
+}) {
+  const sources = conditionSources(allQuestions, question.id)
+  const cond = question.showIf
+  const source = sources.find((s) => s.id === cond?.questionId)
+  const needsOption =
+    cond?.operator === 'equals' ||
+    cond?.operator === 'not_equals' ||
+    cond?.operator === 'includes'
+  const needsNumber = cond?.operator === 'gte' || cond?.operator === 'lte'
+
+  if (sources.length === 0) {
+    return (
+      <>
+        <div className="divider" />
+        <p className="hint" style={{ margin: 0 }}>
+          조건부 표시는 앞에 다른 문항이 있어야 설정할 수 있습니다.
+        </p>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <div className="divider" />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+        <span className="grow" style={{ flex: 1, fontSize: 15 }}>
+          조건부 표시
+          <span className="hint" style={{ display: 'block' }}>
+            {describeCondition(cond, allQuestions)}
+          </span>
+        </span>
+        <Switch
+          checked={Boolean(cond?.questionId)}
+          label="조건부 표시"
+          onChange={(on) =>
+            onChange(
+              on
+                ? { questionId: sources[0].id, operator: 'equals', value: sources[0].options?.[0]?.id }
+                : undefined,
+            )
+          }
+        />
+      </div>
+
+      {cond?.questionId && (
+        <div className="cond-box">
+          <select
+            className="select"
+            value={cond.questionId}
+            onChange={(e) => {
+              const next = sources.find((s) => s.id === e.target.value)
+              onChange({
+                questionId: e.target.value,
+                operator: 'equals',
+                value: next?.options?.[0]?.id,
+              })
+            }}
+          >
+            {sources.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.chartLabel || s.title}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="select"
+            style={{ marginTop: 8 }}
+            value={cond.operator}
+            onChange={(e) =>
+              onChange({ ...cond, operator: e.target.value as ConditionOperator, value: undefined })
+            }
+          >
+            {(Object.keys(OPERATOR_LABELS) as ConditionOperator[])
+              .filter((op) => {
+                const hasOptions = Boolean(source?.options?.length)
+                if (op === 'includes') return source?.type === 'checkbox'
+                if (op === 'equals' || op === 'not_equals') return hasOptions || source?.type === 'yesno'
+                if (op === 'gte' || op === 'lte')
+                  return source?.type === 'scale' || source?.type === 'number' || source?.type === 'rating'
+                return true
+              })
+              .map((op) => (
+                <option key={op} value={op}>
+                  {OPERATOR_LABELS[op]}
+                </option>
+              ))}
+          </select>
+
+          {needsOption && source?.options?.length ? (
+            <select
+              className="select"
+              style={{ marginTop: 8 }}
+              value={String(cond.value ?? '')}
+              onChange={(e) => onChange({ ...cond, value: e.target.value })}
+            >
+              <option value="">선택지를 고르세요</option>
+              {source.options.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
+          {needsOption && source?.type === 'yesno' && (
+            <select
+              className="select"
+              style={{ marginTop: 8 }}
+              value={String(cond.value ?? '')}
+              onChange={(e) => onChange({ ...cond, value: e.target.value })}
+            >
+              <option value="">고르세요</option>
+              <option value="true">예</option>
+              <option value="false">아니오</option>
+            </select>
+          )}
+
+          {needsNumber && (
+            <input
+              className="input"
+              style={{ marginTop: 8 }}
+              type="number"
+              value={cond.value === undefined ? '' : String(cond.value)}
+              placeholder="숫자"
+              onChange={(e) =>
+                onChange({ ...cond, value: e.target.value === '' ? undefined : Number(e.target.value) })
+              }
+            />
+          )}
+        </div>
+      )}
+    </>
+  )
+}
+
 function PreviewList({
   questions,
   answers,
@@ -374,9 +610,12 @@ function PreviewList({
   answers: Record<string, Answer>
   onChange: (answer: Answer) => void
 }) {
+  // 조건부 문항은 미리보기에서도 조건이 맞을 때만 나타납니다.
+  const shown = questions.filter((q) => isVisible(q, answers))
+
   return (
     <div className="card">
-      {questions.map((q) =>
+      {shown.map((q) =>
         q.type === 'section' ? (
           <div key={q.id} style={{ padding: '18px 18px 4px' }}>
             <div style={{ fontSize: 15, fontWeight: 700 }}>{q.title}</div>
@@ -398,7 +637,14 @@ function QuestionCard({
   question: q,
   index,
   total,
+  allQuestions,
   open,
+  dragging,
+  dropTarget,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  onDragEnd,
   onToggle,
   onPatch,
   onMove,
@@ -408,7 +654,14 @@ function QuestionCard({
   question: Question
   index: number
   total: number
+  allQuestions: Question[]
   open: boolean
+  dragging: boolean
+  dropTarget: boolean
+  onDragStart: () => void
+  onDragOver: () => void
+  onDrop: () => void
+  onDragEnd: () => void
   onToggle: () => void
   onPatch: (patch: Partial<Question>) => void
   onMove: (delta: number) => void
@@ -422,7 +675,22 @@ function QuestionCard({
     onPatch({ options: (q.options || []).map((o) => (o.id === id ? { ...o, ...patch } : o)) })
 
   return (
-    <div className={`q-card${isSection ? ' is-section' : ''}`}>
+    <div
+      className={`q-card${isSection ? ' is-section' : ''}${dragging ? ' dragging' : ''}${
+        dropTarget ? ' drop-target' : ''
+      }`}
+      draggable={!open}
+      onDragStart={onDragStart}
+      onDragOver={(e) => {
+        e.preventDefault()
+        onDragOver()
+      }}
+      onDrop={(e) => {
+        e.preventDefault()
+        onDrop()
+      }}
+      onDragEnd={onDragEnd}
+    >
       <div className="q-head" onClick={onToggle}>
         <span className="q-num">{isSection ? '§' : index + 1}</span>
         <span className="grow" style={{ flex: 1, minWidth: 0 }}>
@@ -432,8 +700,10 @@ function QuestionCard({
           <span className="row-sub" style={{ display: 'block' }}>
             {TYPE_LABELS[q.type]}
             {q.required ? ' · 필수' : ''}
+            {q.showIf?.questionId ? ' · 조건부' : ''}
           </span>
         </span>
+        {q.showIf?.questionId && <span className="badge blue">조건</span>}
         <span className="chevron">{open ? '⌄' : '›'}</span>
       </div>
 
@@ -637,6 +907,12 @@ function QuestionCard({
               />
             </div>
           )}
+
+          <ConditionEditor
+            question={q}
+            allQuestions={allQuestions}
+            onChange={(showIf) => onPatch({ showIf })}
+          />
 
           <div className="divider" />
 

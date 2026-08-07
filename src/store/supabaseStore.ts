@@ -27,6 +27,7 @@ interface SurveyRow {
   thanks_message: string | null
   questions: unknown
   published: boolean
+  settings?: unknown
   created_at: string
   updated_at: string
   response_count?: number
@@ -48,6 +49,10 @@ function toSurvey(row: SurveyRow): Survey {
     thanksMessage: row.thanks_message || undefined,
     questions: Array.isArray(row.questions) ? (row.questions as Survey['questions']) : [],
     published: row.published,
+    settings:
+      row.settings && typeof row.settings === 'object'
+        ? (row.settings as Survey['settings'])
+        : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -107,6 +112,7 @@ export const supabaseStore: Store = {
       p_thanks_message: survey.thanksMessage ?? null,
       p_questions: survey.questions,
       p_published: survey.published,
+      p_settings: survey.settings ?? {},
     })
     if (error) fail('설문을 저장하지 못했습니다.', error)
     const adminToken = String(data)
@@ -123,6 +129,7 @@ export const supabaseStore: Store = {
       p_thanks_message: survey.thanksMessage ?? null,
       p_questions: survey.questions,
       p_published: survey.published,
+      p_settings: survey.settings ?? {},
     })
     if (error) fail('설문을 수정하지 못했습니다.', error)
     return { survey }

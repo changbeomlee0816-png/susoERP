@@ -21,6 +21,10 @@ create table if not exists public.gdys_surveys (
   updated_at     timestamptz not null default now()
 );
 
+-- 앱 업데이트로 추가된 열 (이미 있으면 그냥 넘어갑니다)
+alter table public.gdys_surveys
+  add column if not exists settings jsonb not null default '{}'::jsonb;
+
 create table if not exists public.gdys_responses (
   id         uuid primary key default gen_random_uuid(),
   survey_id  text        not null references public.gdys_surveys (id) on delete cascade,
@@ -38,18 +42,24 @@ alter table public.gdys_responses enable row level security;
 revoke all on public.gdys_surveys   from anon, authenticated;
 revoke all on public.gdys_responses from anon, authenticated;
 
+-- 반환 열이 바뀐 함수는 새로 만들기 전에 지웁니다. (구버전에서 올라올 때 필요)
+drop function if exists public.gdys_public_survey(text);
+drop function if exists public.gdys_list_surveys(text[]);
+drop function if exists public.gdys_create_survey(text, text, text, text, jsonb, boolean);
+drop function if exists public.gdys_update_survey(text, uuid, text, text, text, jsonb, boolean);
+
 -- ─────────────────────────────────────────────────────────────
 -- 환자용: 공개된 설문 1건 조회 (admin_token 은 내려주지 않습니다)
 -- ─────────────────────────────────────────────────────────────
 create or replace function public.gdys_public_survey(p_id text)
 returns table (
   id text, title text, description text, thanks_message text,
-  questions jsonb, published boolean,
+  questions jsonb, published boolean, settings jsonb,
   created_at timestamptz, updated_at timestamptz
 )
 language sql security definer set search_path = public as $$
   select s.id, s.title, s.description, s.thanks_message,
-         s.questions, s.published, s.created_at, s.updated_at
+         s.questions, s.published, s.settings, s.created_at, s.updated_at
   from public.gdys_surveys s
   where s.id = p_id and s.published;
 $$;
@@ -92,7 +102,8 @@ create or replace function public.gdys_create_survey(
   p_description    text,
   p_thanks_message text,
   p_questions      jsonb,
-  p_published      boolean
+  p_published      boolean,
+  p_settings       jsonb default '{}'::jsonb
 )
 returns uuid
 language plpgsql security definer set search_path = public as $$
@@ -103,9 +114,11 @@ begin
     raise exception '질문은 최대 50개까지 가능합니다.';
   end if;
 
-  insert into public.gdys_surveys (id, title, description, thanks_message, questions, published)
+  insert into public.gdys_surveys
+    (id, title, description, thanks_message, questions, published, settings)
   values (p_id, coalesce(nullif(p_title, ''), '제목 없는 설문'), p_description,
-          p_thanks_message, p_questions, coalesce(p_published, true))
+          p_thanks_message, p_questions, coalesce(p_published, true),
+          coalesce(p_settings, '{}'::jsonb))
   returning admin_token into v_token;
 
   return v_token;
@@ -119,7 +132,8 @@ create or replace function public.gdys_update_survey(
   p_description    text,
   p_thanks_message text,
   p_questions      jsonb,
-  p_published      boolean
+  p_published      boolean,
+  p_settings       jsonb default '{}'::jsonb
 )
 returns void
 language plpgsql security definer set search_path = public as $$
@@ -134,6 +148,7 @@ begin
          thanks_message = p_thanks_message,
          questions      = p_questions,
          published      = coalesce(p_published, true),
+         settings       = coalesce(p_settings, '{}'::jsonb),
          updated_at     = now()
    where id = p_id and admin_token = p_token;
 
@@ -157,12 +172,12 @@ $$;
 create or replace function public.gdys_list_surveys(p_tokens text[])
 returns table (
   id text, title text, description text, thanks_message text,
-  questions jsonb, published boolean,
+  questions jsonb, published boolean, settings jsonb,
   created_at timestamptz, updated_at timestamptz, response_count bigint
 )
 language sql security definer set search_path = public as $$
   select s.id, s.title, s.description, s.thanks_message,
-         s.questions, s.published, s.created_at, s.updated_at,
+         s.questions, s.published, s.settings, s.created_at, s.updated_at,
          (select count(*) from public.gdys_responses r where r.survey_id = s.id)
   from public.gdys_surveys s
   where s.admin_token::text = any (p_tokens)
@@ -225,8 +240,8 @@ $$;
 -- ─────────────────────────────────────────────────────────────
 grant execute on function public.gdys_public_survey(text)                            to anon, authenticated;
 grant execute on function public.gdys_submit_response(text, jsonb, jsonb)            to anon, authenticated;
-grant execute on function public.gdys_create_survey(text, text, text, text, jsonb, boolean) to anon, authenticated;
-grant execute on function public.gdys_update_survey(text, uuid, text, text, text, jsonb, boolean) to anon, authenticated;
+grant execute on function public.gdys_create_survey(text, text, text, text, jsonb, boolean, jsonb) to anon, authenticated;
+grant execute on function public.gdys_update_survey(text, uuid, text, text, text, jsonb, boolean, jsonb) to anon, authenticated;
 grant execute on function public.gdys_delete_survey(text, uuid)                      to anon, authenticated;
 grant execute on function public.gdys_list_surveys(text[])                           to anon, authenticated;
 grant execute on function public.gdys_list_responses(text, uuid)                     to anon, authenticated;
