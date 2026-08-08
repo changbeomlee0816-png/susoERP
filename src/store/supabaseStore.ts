@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import type { Survey, SurveyResponse } from '../types'
 import { getConfig } from '../lib/config'
 import { getAdminToken, setAdminToken, removeAdminToken } from './adminKeys'
+import { setLegacySchema } from './schemaState'
 import type { SaveSurveyResult, Store } from './types'
 
 let client: SupabaseClient | null = null
@@ -78,8 +79,51 @@ function requireToken(surveyId: string): string {
   return token
 }
 
-function fail(message: string, error: { message?: string } | null): never {
-  throw new Error(`${message}${error?.message ? ` (${error.message})` : ''}`)
+interface RpcError {
+  code?: string
+  message?: string
+  details?: string
+  hint?: string
+}
+
+/** 앱이 보낸 인자를 서버 함수가 모르는 경우 (= 서버 스키마가 예전 버전) */
+function isMissingFunction(error: RpcError | null): boolean {
+  if (!error) return false
+  return (
+    error.code === 'PGRST202' ||
+    /could not find the function/i.test(error.message ?? '') ||
+    /does not exist/i.test(error.message ?? '')
+  )
+}
+
+/** 원문 오류를 병원에서 읽고 조치할 수 있는 문장으로 바꿉니다. */
+function explain(error: RpcError | null): string {
+  const raw = error?.message ?? ''
+
+  if (isMissingFunction(error)) {
+    return '서버에 올려둔 SQL 이 예전 버전입니다. 설정 → SQL 스키마 보기에서 전체 복사 후 Supabase SQL Editor 에서 한 번 더 실행해 주세요.'
+  }
+  if (error?.code === '42501' || /permission denied/i.test(raw)) {
+    return '서버 권한이 없습니다. 설정 → SQL 스키마 보기의 SQL 을 실행했는지 확인해 주세요.'
+  }
+  if (error?.code === '42P01' || /relation .* does not exist/i.test(raw)) {
+    return '서버에 표(table)가 없습니다. 설정 → SQL 스키마 보기의 SQL 을 실행해 주세요.'
+  }
+  if (/권한이 없습니다/.test(raw)) {
+    return '이 설문의 관리자 키가 이 기기에 없습니다. 설정 → 관리자 키에서 키를 가져오세요.'
+  }
+  if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+    return '서버에 연결하지 못했습니다. 인터넷 연결과 설정의 Project URL 을 확인해 주세요.'
+  }
+  if (/invalid api key|jwt/i.test(raw)) {
+    return 'anon key 가 올바르지 않습니다. 설정에서 다시 붙여넣어 주세요.'
+  }
+  return raw
+}
+
+function fail(message: string, error: RpcError | null): never {
+  const detail = explain(error)
+  throw new Error(detail ? `${message}\n${detail}` : message)
 }
 
 /** 여러 기기에서 실시간으로 응답을 모으는 클라우드 저장소 */
@@ -105,15 +149,29 @@ export const supabaseStore: Store = {
   },
 
   async createSurvey(survey): Promise<SaveSurveyResult> {
-    const { data, error } = await getClient().rpc('gdys_create_survey', {
+    const base = {
       p_id: survey.id,
       p_title: survey.title,
       p_description: survey.description ?? null,
       p_thanks_message: survey.thanksMessage ?? null,
       p_questions: survey.questions,
       p_published: survey.published,
+    }
+
+    const client = getClient()
+    let { data, error } = await client.rpc('gdys_create_survey', {
+      ...base,
       p_settings: survey.settings ?? {},
     })
+
+    // 서버 SQL 이 예전 버전이면 settings 없이 한 번 더 시도합니다.
+    if (isMissingFunction(error)) {
+      setLegacySchema(true)
+      ;({ data, error } = await client.rpc('gdys_create_survey', base))
+    } else if (!error) {
+      setLegacySchema(false)
+    }
+
     if (error) fail('설문을 저장하지 못했습니다.', error)
     const adminToken = String(data)
     setAdminToken(survey.id, adminToken)
@@ -121,7 +179,7 @@ export const supabaseStore: Store = {
   },
 
   async updateSurvey(survey): Promise<SaveSurveyResult> {
-    const { error } = await getClient().rpc('gdys_update_survey', {
+    const base = {
       p_id: survey.id,
       p_token: requireToken(survey.id),
       p_title: survey.title,
@@ -129,8 +187,21 @@ export const supabaseStore: Store = {
       p_thanks_message: survey.thanksMessage ?? null,
       p_questions: survey.questions,
       p_published: survey.published,
+    }
+
+    const client = getClient()
+    let { error } = await client.rpc('gdys_update_survey', {
+      ...base,
       p_settings: survey.settings ?? {},
     })
+
+    if (isMissingFunction(error)) {
+      setLegacySchema(true)
+      ;({ error } = await client.rpc('gdys_update_survey', base))
+    } else if (!error) {
+      setLegacySchema(false)
+    }
+
     if (error) fail('설문을 수정하지 못했습니다.', error)
     return { survey }
   },

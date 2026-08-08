@@ -770,6 +770,9 @@ input[type='range']::-moz-range-thumb {
   animation: toast-in 0.3s var(--ease);
   max-width: 88vw;
   text-align: center;
+  white-space: pre-line;
+  line-height: 1.45;
+  cursor: pointer;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -1348,6 +1351,16 @@ input[type='range']::-moz-range-thumb {
 
 .notice span {
   flex: 1;
+}
+
+.notice.warn {
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  align-items: flex-start;
+  line-height: 1.5;
+}
+
+.notice.warn button {
+  flex-shrink: 0;
 }
 
 /* ── 조건부 표시 편집 ──────────────────────────────────────────── */

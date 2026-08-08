@@ -6,6 +6,7 @@ import { newSurveyFromTemplate, TEMPLATES } from '../lib/templates'
 import { patientUrl } from '../lib/links'
 import { getStore } from '../store'
 import { setAdminToken } from '../store/adminKeys'
+import { isLegacySchema, onSchemaStateChange } from '../store/schemaState'
 import type { Survey } from '../types'
 
 interface Row {
@@ -19,8 +20,11 @@ export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
   const [showNew, setShowNew] = useState(false)
   const [shareTarget, setShareTarget] = useState<Survey | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Survey | null>(null)
+  const [legacySchema, setLegacy] = useState(isLegacySchema)
   const toast = useToast()
   const cloud = isCloudMode()
+
+  useEffect(() => onSchemaStateChange(setLegacy), [])
 
   const load = useCallback(async () => {
     try {
@@ -143,9 +147,21 @@ export function AdminHome({ navigate }: { navigate: (to: string) => void }) {
 
         {error && (
           <div className="card card-pad" style={{ marginTop: 16 }}>
-            <p className="hint" style={{ color: 'var(--red)', margin: 0 }}>
+            <p className="hint" style={{ color: 'var(--red)', margin: 0, whiteSpace: 'pre-line' }}>
               {error}
             </p>
+          </div>
+        )}
+
+        {cloud && legacySchema && (
+          <div className="notice warn" style={{ marginTop: 16 }}>
+            <span>
+              서버에 올려둔 SQL 이 예전 버전입니다. 설문은 정상 저장되지만
+              <strong> 단계별 진행·임시 저장 설정은 서버에 남지 않습니다.</strong>
+            </span>
+            <button className="btn btn-small" onClick={() => navigate('/admin/settings')}>
+              해결하기
+            </button>
           </div>
         )}
 

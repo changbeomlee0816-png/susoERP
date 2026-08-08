@@ -15,6 +15,7 @@ import {
   verifyCredentials,
 } from '../lib/auth'
 import { exportAdminKeys, importAdminKeys } from '../store/adminKeys'
+import { isLegacySchema, setLegacySchema } from '../store/schemaState'
 import { resetClient } from '../store/supabaseStore'
 import SCHEMA_SQL from '../../supabase/schema.sql?raw'
 
@@ -200,6 +201,19 @@ export function Settings({
               </span>
               {cloud && source === 'baked' && <span className="badge blue">배포에 포함됨</span>}
             </div>
+
+            {cloud && isLegacySchema() && (
+              <div className="notice warn" style={{ margin: '10px 0 0' }}>
+                <span>
+                  서버 SQL 이 예전 버전입니다. 아래 <strong>SQL 스키마 보기 → 전체 복사</strong> 후
+                  Supabase SQL Editor 에서 한 번 더 실행해 주세요. 기존 설문과 응답은 그대로
+                  유지됩니다.
+                </span>
+                <button className="btn btn-small btn-primary" onClick={() => setShowSql(true)}>
+                  SQL 열기
+                </button>
+              </div>
+            )}
             <p className="hint" style={{ margin: 0 }}>
               {cloud
                 ? '환자가 어느 기기에서 제출해도 이 화면에서 바로 확인됩니다.'
@@ -319,11 +333,24 @@ export function Settings({
         </p>
         <button
           className="btn btn-primary btn-block"
-          style={{ margin: '12px 0' }}
+          style={{ margin: '12px 0 8px' }}
           onClick={() => void copy(SCHEMA_SQL, 'SQL 을 복사했습니다')}
         >
           SQL 전체 복사
         </button>
+        {isLegacySchema() && (
+          <button
+            className="btn btn-block"
+            style={{ marginBottom: 12 }}
+            onClick={() => {
+              setLegacySchema(false)
+              setShowSql(false)
+              toast('확인했습니다. 다시 예전 버전이면 안내가 또 표시됩니다.')
+            }}
+          >
+            실행 완료했습니다
+          </button>
+        )}
         <pre className="chart-box" style={{ maxHeight: '50dvh' }}>
           {SCHEMA_SQL}
         </pre>

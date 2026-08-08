@@ -18,14 +18,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (message === null) return
-    const t = setTimeout(() => setMessage(null), 2000)
+    // 안내가 긴 오류 메시지는 읽을 시간을 더 줍니다.
+    const t = setTimeout(() => setMessage(null), message.length > 40 ? 7000 : 2000)
     return () => clearTimeout(t)
   }, [message])
 
   return (
     <ToastCtx.Provider value={show}>
       {children}
-      {message !== null && <div className="toast">{message}</div>}
+      {message !== null && (
+        <div className="toast" onClick={() => setMessage(null)}>
+          {message}
+        </div>
+      )}
     </ToastCtx.Provider>
   )
 }
